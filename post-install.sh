@@ -2,18 +2,27 @@
 
 set -e
 
-echo "🚀 Iniciando post-install..."
+echo "🚀 Iniciando post-install (WSL-safe)..."
 
 # -------------------------------
-# 🔹 Atualização do sistema
+# 🔹 Detectar WSL
+# -------------------------------
+IS_WSL=false
+if grep -qi microsoft /proc/version; then
+  IS_WSL=true
+  echo "🪟 Ambiente WSL detectado"
+fi
+
+# -------------------------------
+# 🔹 Atualização
 # -------------------------------
 echo "🔄 Atualizando sistema..."
 sudo apt update && sudo apt upgrade -y
 
 # -------------------------------
-# 🔹 Pacotes essenciais (base)
+# 🔹 Base + dependências críticas
 # -------------------------------
-echo "📦 Instalando pacotes base..."
+echo "📦 Instalando base..."
 sudo apt install -y \
   build-essential \
   software-properties-common \
@@ -34,61 +43,49 @@ sudo apt install -y \
   zsh \
   jq \
   fzf \
-  ripgrep
+  ripgrep \
+  htop \
+  tree \
+  ncdu \
+  tmux \
+  neovim \
+  xclip \
+  python3 \
+  python3-pip
 
 # -------------------------------
-# 🔹 Oh My Zsh
+# 🔹 Zsh + Oh My Zsh
 # -------------------------------
 echo "💻 Instalando Oh My Zsh..."
 RUNZSH=no CHSH=no sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
 
-# Copiar .zshrc do repo
 echo "📄 Copiando .zshrc..."
 cp .zshrc ~/.zshrc
 
-# -------------------------------
-# 🔹 Docker
-# -------------------------------
-echo "🐳 Instalando Docker..."
-sudo install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-
-echo \
-  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
-  https://download.docker.com/linux/ubuntu \
-  $(lsb_release -cs) stable" | \
-  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-
-sudo apt update
-sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-
-sudo usermod -aG docker $USER
+echo "🔁 Definindo Zsh como padrão..."
+chsh -s $(which zsh)
 
 # -------------------------------
-# 🔹 mise (gerenciador universal)
+# 🔹 mise (gerenciador principal)
 # -------------------------------
 echo "🛠 Instalando mise..."
 curl https://mise.run | sh
 
+# Persistir PATH
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 export PATH="$HOME/.local/bin:$PATH"
 
 # -------------------------------
-# 🔹 Node.js (via mise)
+# 🔹 Linguagens via mise
 # -------------------------------
-echo "🟢 Instalando Node.js 22.15.0..."
+echo "🟢 Node.js 22.15.0..."
 mise use -g node@22.15.0
 
-# -------------------------------
-# 🔹 Yarn
-# -------------------------------
-echo "🧶 Instalando Yarn 4.9.1..."
+echo "🧶 Yarn 4.9.1..."
 corepack enable
 corepack prepare yarn@4.9.1 --activate
 
-# -------------------------------
-# 🔹 Golang
-# -------------------------------
-echo "🐹 Instalando Go..."
+echo "🐹 Go..."
 mise use -g go@latest
 
 # -------------------------------
@@ -98,26 +95,52 @@ echo "☕ Instalando Java..."
 sudo apt install -y openjdk-21-jdk
 
 # -------------------------------
-# 🔹 SDK Managers
+# 🔹 SDK Managers adicionais
 # -------------------------------
-echo "📦 Instalando rbenv..."
-git clone https://github.com/rbenv/rbenv.git ~/.rbenv
-git clone https://github.com/rbenv/ruby-build.git ~/.rbenv/plugins/ruby-build
+echo "📦 rbenv..."
+git clone https://github.com/rbenv/rbenv.git ~/.rbenv || true
+git clone https://github.com/rbenv/ruby-build.git ~/.rbenv/plugins/ruby-build || true
 
-echo "📦 Instalando jenv..."
-git clone https://github.com/jenv/jenv.git ~/.jenv
+echo "📦 jenv..."
+git clone https://github.com/jenv/jenv.git ~/.jenv || true
 
-echo "📦 Instalando nodeenv..."
-pip3 install nodeenv || true
+echo "📦 nodeenv (user install)..."
+pip3 install --user nodeenv || true
 
-echo "📦 Instalando GVM (Go Version Manager)..."
-bash < <(curl -sSL https://raw.githubusercontent.com/moovweb/gvm/master/binscripts/gvm-installer)
+echo "📦 GVM..."
+bash < <(curl -sSL https://raw.githubusercontent.com/moovweb/gvm/master/binscripts/gvm-installer) || true
+
+# -------------------------------
+# 🔹 Docker (WSL-safe)
+# -------------------------------
+if [ "$IS_WSL" = true ]; then
+  echo "⚠️ Docker pulado (use Docker Desktop com integração WSL)"
+else
+  echo "🐳 Instalando Docker..."
+  sudo install -m 0755 -d /etc/apt/keyrings
+
+  curl -fsSL https://download.docker.com/linux/debian/gpg | \
+    sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+
+  echo \
+    "deb [arch=$(dpkg --print-architecture) \
+    signed-by=/etc/apt/keyrings/docker.gpg] \
+    https://download.docker.com/linux/debian \
+    $(lsb_release -cs) stable" | \
+    sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+  sudo apt update
+  sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+  sudo usermod -aG docker $USER
+fi
 
 # -------------------------------
 # 🔹 VSCode
 # -------------------------------
 echo "🧠 Instalando VSCode..."
 wget -qO- https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor > microsoft.gpg
+
 sudo install -o root -g root -m 644 microsoft.gpg /etc/apt/keyrings/
 rm microsoft.gpg
 
@@ -129,31 +152,23 @@ sudo apt update
 sudo apt install -y code
 
 # -------------------------------
-# 🔹 Cursor
+# 🔹 Cursor (opcional no WSL)
 # -------------------------------
-echo "🤖 Instalando Cursor..."
-curl -L https://cursor.sh/install | bash
+if [ "$IS_WSL" = true ]; then
+  echo "⚠️ Cursor pode não funcionar sem WSLg"
+fi
 
-# -------------------------------
-# 🔹 Extras importantes
-# -------------------------------
-echo "🧩 Instalando extras úteis..."
-sudo apt install -y \
-  htop \
-  tree \
-  ncdu \
-  tmux \
-  neovim \
-  xclip \
-  python3 \
-  python3-pip
+echo "🤖 Instalando Cursor..."
+curl -L https://cursor.sh/install | bash || true
 
 # -------------------------------
 # 🔹 Finalização
 # -------------------------------
 echo "✅ Finalizado!"
 
-echo "⚠️ IMPORTANTE:"
-echo "- Reinicie o terminal ou rode: source ~/.zshrc"
-echo "- Faça logout/login para aplicar grupo docker"
-echo "- Configure manualmente jenv, rbenv e gvm no .zshrc"
+echo ""
+echo "📌 Próximos passos:"
+echo "- Reinicie o terminal OU rode: source ~/.zshrc"
+echo "- No WSL: instale Docker Desktop no Windows"
+echo "- Rode: docker context use default (se necessário)"
+echo ""
